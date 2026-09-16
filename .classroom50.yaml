@@ -1,0 +1,12 @@
+schema: "classroom50/repo-config/v1"
+classroom: "ese-6150"
+assignment: "lab-4-follow-the-gap"
+owner:
+  username: "amysen"
+  id: 30575672
+  accepted_at: "2026-09-16T14:07:39Z"
+source:
+  owner: "f1tenth"
+  owner_id: 38742763
+  repo: "f1tenth_lab4_template"
+  branch: "main"
