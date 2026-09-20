@@ -29,21 +29,19 @@ endforeach()
 # Include Cpp "include" directory
 include_directories(include)
 
-# Create Cpp executable
-add_executable(reactive_node src/reactive_node.cpp)
-ament_target_dependencies(reactive_node 
-  rclcpp geometry_msgs ackermann_msgs nav_msgs sensor_msgs std_msgs
-)
-
-# Install Cpp executables
-install(TARGETS
-  reactive_node
-  DESTINATION lib/${PROJECT_NAME})
+# The C++ skeleton in src/ is not built: this package submits the Python node.
 
 # Install Python modules
 ament_python_install_package(${PROJECT_NAME})
 
-# Install Python executables
+# Install the Python node as the `reactive_node` executable, so both
+# `ros2 run gap_follow reactive_node` and `ros2 run gap_follow reactive_node.py`
+# start it.
+install(PROGRAMS
+  scripts/reactive_node.py
+  RENAME reactive_node
+  DESTINATION lib/${PROJECT_NAME}
+)
 install(PROGRAMS
   scripts/reactive_node.py
   DESTINATION lib/${PROJECT_NAME}
