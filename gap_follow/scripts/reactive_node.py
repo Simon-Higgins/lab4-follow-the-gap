@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 
 import numpy as np
 from sensor_msgs.msg import LaserScan
@@ -18,13 +19,15 @@ class ReactiveFollowGap(Node):
         drive_topic = '/drive'
 
         # TODO: Subscribe to LIDAR
-        self.lidar_sub = self.create_subscription(LaserScan, lidarscan_topic, self.lidar_callback, 10)
+        self.lidar_sub = self.create_subscription(LaserScan, lidarscan_topic, self.lidar_callback, qos_profile_sensor_data)
         # TODO: Publish to drive
         self.drive_pub = self.create_publisher(AckermannDriveStamped, drive_topic, 10)
 
         self.max_range = 3.0       # clip far readings so the gap logic stays local
         self.bubble_radius = 0.4   # metres around the closest point to blank out
-        self.speed = 3.5 # unit: m/s
+        self.speed = float(self.declare_parameter('speed', 0.5).value) # m/s
+        self.last_scan_time = self.get_clock().now()
+        self.scan_watchdog = self.create_timer(0.1, self.check_scan_timeout)
 
 
     def preprocess_lidar(self, ranges):
@@ -53,6 +56,8 @@ class ReactiveFollowGap(Node):
                 if idx - start > best_len:
                     best_start, best_len = start, idx - start
                 start = None
+        if start is not None and len(free) - start > best_len:
+            best_start, best_len = start, len(free) - start
         return best_start, best_start + best_len - 1
 
     
@@ -70,48 +75,72 @@ class ReactiveFollowGap(Node):
         """ Process each LiDAR scan as per the Follow Gap algorithm & publish an AckermannDriveStamped Message
         """
         ranges = data.ranges
+        self.last_scan_time = self.get_clock().now()
+        if (not ranges or not np.isfinite(data.angle_increment)
+                or data.angle_increment <= 0 or not np.isfinite(data.angle_min)):
+            self.publish_drive(0.0)
+            return
         proc_ranges = self.preprocess_lidar(ranges)
         
         # TODO:
         #Find closest point to LiDAR
         # only consider the front 180 degrees (the rest is behind the car)
         n = len(proc_ranges)
-        lo = int((-np.pi / 2 - data.angle_min) / data.angle_increment)
-        hi = int((np.pi / 2 - data.angle_min) / data.angle_increment)
-        proc_ranges[:lo] = 0.0
-        proc_ranges[hi:] = 0.0
+        angles = data.angle_min + np.arange(n) * data.angle_increment
+        proc_ranges[np.abs(angles) > np.pi / 2] = 0.0
+        proc_ranges[proc_ranges < max(0.0, data.range_min)] = 0.0
 
         #Eliminate all points inside 'bubble' (set them to zero) 
         valid = np.where(proc_ranges > 0.0)[0]
+        if valid.size == 0:
+            self.publish_drive(0.0)
+            return
         closest = valid[np.argmin(proc_ranges[valid])]
         radius_idx = int(self.bubble_radius / (proc_ranges[closest] * data.angle_increment))
         proc_ranges[max(closest - radius_idx, 0): closest + radius_idx + 1] = 0.0
 
         #Find max length gap 
         start_i, end_i = self.find_max_gap(proc_ranges)        
+        if end_i < start_i:
+            self.publish_drive(0.0)
+            return
 
         #Find the best point in the gap 
         best = self.find_best_point(start_i, end_i, proc_ranges)
+        # Equal-distance readings should not always select the left edge.
+        candidates = np.flatnonzero(
+            proc_ranges[start_i:end_i + 1] == proc_ranges[best]) + start_i
+        best = candidates[np.argmin(np.abs(angles[candidates]))]
 
         # Convert the best point index to an actual steering angle
         angle = data.angle_min + best * data.angle_increment
 
-        #Publish Drive message
+        self.publish_drive(self.speed, float(np.clip(angle, -0.34, 0.34)))
+
+    def check_scan_timeout(self):
+        if (self.get_clock().now() - self.last_scan_time).nanoseconds > 500_000_000:
+            self.publish_drive(0.0)
+
+    def publish_drive(self, speed, steering=0.0):
         msg = AckermannDriveStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
-        msg.drive.steering_angle = float(np.clip(angle, -0.4, 0.4))
-        msg.drive.speed = self.speed
+        msg.drive.steering_angle = float(steering)
+        msg.drive.speed = float(speed)
         self.drive_pub.publish(msg)
 
 
 def main(args=None):
     rclpy.init(args=args)
-    print("WallFollow Initialized")
     reactive_node = ReactiveFollowGap()
-    rclpy.spin(reactive_node)
-
-    reactive_node.destroy_node()
-    rclpy.shutdown()
+    reactive_node.get_logger().info('Follow-gap node started')
+    try:
+        rclpy.spin(reactive_node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        reactive_node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
 
 
 if __name__ == '__main__':
