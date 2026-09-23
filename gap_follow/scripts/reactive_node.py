@@ -23,9 +23,9 @@ class ReactiveGapFollow(Node):
         # TODO: Publish to drive
         self.drive_pub = self.create_publisher(AckermannDriveStamped, drive_topic, 10)
 
-        self.max_range = float(self.declare_parameter('max_range', 3.0).value)       # clip far readings so the gap logic stays local
-        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.2).value)   # metres around the closest point to blank out
-        self.speed = float(self.declare_parameter('speed', 0.5).value) # m/s
+        self.max_range = float(self.declare_parameter('max_range', 4.0).value)       # clip far readings so the gap logic stays local
+        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.4).value)   # metres around the closest point to blank out
+        self.speed = float(self.declare_parameter('speed', 0.1).value) # m/s
         self.last_scan_time = self.get_clock().now()
         self.scan_watchdog = self.create_timer(0.1, self.check_scan_timeout)
 
@@ -144,7 +144,7 @@ class ReactiveGapFollow(Node):
         # Convert the best point index to an actual steering angle
         angle = data.angle_min + best * data.angle_increment
 
-        self.publish_drive(self.speed, float(np.clip(angle, -0.34, 0.34)))
+        self.publish_drive(self.speed, float(np.clip(angle, -0.5, 0.5)))
 
     def check_scan_timeout(self):
         if (self.get_clock().now() - self.last_scan_time).nanoseconds > 500_000_000:
