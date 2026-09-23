@@ -97,6 +97,7 @@ class ReactiveFollowGap(Node):
             return
         closest = valid[np.argmin(proc_ranges[valid])]
         radius_idx = int(self.bubble_radius / (proc_ranges[closest] * data.angle_increment))
+        print("radius_idx:",radius_idx)
         proc_ranges[max(closest - radius_idx, 0): closest + radius_idx + 1] = 0.0
 
         #Find max length gap 
