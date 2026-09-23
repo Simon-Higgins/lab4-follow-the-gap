@@ -65,7 +65,7 @@ class ReactiveGapFollow(Node):
 
         # Return the start and end index of the max gap
         start_indx = int(start_values[max_length])
-        end_indx = int(end_values[max_length])
+        end_indx = int(end_values[max_length]+1)
 
         return start_indx, end_indx
 
