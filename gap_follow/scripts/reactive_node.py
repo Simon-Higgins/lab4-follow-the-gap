@@ -23,7 +23,7 @@ class ReactiveGapFollow(Node):
         # TODO: Publish to drive
         self.drive_pub = self.create_publisher(AckermannDriveStamped, drive_topic, 10)
 
-        self.max_range = float(self.declare_parameter('max_range', 6.0).value)       # clip far readings so the gap logic stays local
+        self.max_range = float(self.declare_parameter('max_range', 3.0).value)       # clip far readings so the gap logic stays local
         self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.4).value)   # metres around the closest point to blank out
         self.speed = float(self.declare_parameter('speed', 0.5).value) # m/s
         self.last_scan_time = self.get_clock().now()
@@ -45,31 +45,42 @@ class ReactiveGapFollow(Node):
         """ Return the start index & end index of the max gap in free_space_ranges
         """
         free = free_space_ranges > 0.0 # boolean array indicating free space
-        free = free.astype(int)
-        
+        free = free.astype(int) #Free space 0/1s
+
+        padded = np.concatenate(([0], free, [0])) #Padding
+
+        changes = np.diff(padded) # diffs between padded array, +1 for start of free space, -1 for end of free space
+       
         #Indices of free space
-        indices = np.where(free==1)[0]
+        starts = np.where(changes==1)[0] # all 1 indexes
+        ends = np.where(changes==-1)[0] -1 # all -1 indexes, minus 1 to get the last index of free space
 
-        #Find the index of the largest gap between consecutive indices
-        largest_gap_indx = np.argmax(np.diff(indices))
-        #Largest Gap Start Index and End Index
-        start_indx = indices[largest_gap_indx]
-        end_indx = indices[largest_gap_indx + 1]
+        lengths = ends - starts +1 # calculate lengths of each gap
 
-        return start_indx, end_indx
+        largest_gap_idx = np.argmax(lengths)
+        
+        start_idx = starts[largest_gap_idx]
+        end_idx = ends[largest_gap_idx]
+
+        print(start_idx, end_idx)
+
+        return start_idx, end_idx
 
     
     def find_best_point(self, start_i, end_i, ranges):
         """Start_i & end_i are start and end indicies of max-gap range, respectively
         Return index of best point in ranges
-        Naive: Choose the furthest point within ranges and go there
+        Disparity: Find the biggest disparity in ranges then return the index of the point after that disparity (i.e on the right wall)
         """
         candidate_ranges = ranges[start_i:end_i + 1]
+
+        if len(candidate_ranges) <= 1:
+            return int(start_i)
+
         disparities = np.diff(candidate_ranges)
-        midpoint_of_disparity =np.argmax(disparities) +1 // 2 
-        best_range = candidate_ranges[midpoint_of_disparity]
+        best_idx=(np.argmax(disparities) +1) + start_i 
         
-        return best_range
+        return best_idx
 
 
     def lidar_callback(self, data):
