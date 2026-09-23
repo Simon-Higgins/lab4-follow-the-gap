@@ -23,8 +23,8 @@ class ReactiveFollowGap(Node):
         # TODO: Publish to drive
         self.drive_pub = self.create_publisher(AckermannDriveStamped, drive_topic, 10)
 
-        self.max_range = 3.0       # clip far readings so the gap logic stays local
-        self.bubble_radius = 0.4   # metres around the closest point to blank out
+        self.max_range = float(self.declare_parameter('max_range', 3.0).value)       # clip far readings so the gap logic stays local
+        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.4).value)   # metres around the closest point to blank out
         self.speed = float(self.declare_parameter('speed', 0.5).value) # m/s
         self.last_scan_time = self.get_clock().now()
         self.scan_watchdog = self.create_timer(0.1, self.check_scan_timeout)

@@ -15,7 +15,7 @@ EXECUTABLE = 'reactive_node.py'
 
 # this map's values for the parameters your node declares
 # e.g. {'max_speed': 6.0} or give it a full .yaml config file
-PARAMETERS = {}
+PARAMETERS = {'speed': 3.5}
 
 
 def generate_launch_description():
