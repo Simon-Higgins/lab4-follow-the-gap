@@ -23,9 +23,9 @@ class ReactiveGapFollow(Node):
         # TODO: Publish to drive
         self.drive_pub = self.create_publisher(AckermannDriveStamped, drive_topic, 10)
 
-        self.max_range = float(self.declare_parameter('max_range', 4.0).value)       # clip far readings so the gap logic stays local
-        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.4).value)   # metres around the closest point to blank out
-        self.speed = float(self.declare_parameter('speed', 0.1).value) # m/s
+        self.max_range = float(self.declare_parameter('max_range', 3.0).value)       # clip far readings so the gap logic stays local
+        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.5).value)   # metres around the closest point to blank out
+        self.speed = float(self.declare_parameter('speed', 0.3).value) # m/s
         self.last_scan_time = self.get_clock().now()
         self.scan_watchdog = self.create_timer(0.1, self.check_scan_timeout)
 
@@ -46,13 +46,11 @@ class ReactiveGapFollow(Node):
         """
 
 
-#       1. Create a boolean array indicating free space (where ranges > 0)
+#       1. Create a boolean array indicating free space (where ranges > 1)
         free = (free_space_ranges > 0.0).astype(int)
 
-        # Pad array with 0 at both ends to safely capture edge-boundary gaps
-        padded_free = np.pad(free, (1, 1), mode='constant', constant_values=0)
         #Create difference array to find the start and end of gaps ex. [1,0,0,0,0,-1,0,1,0,-1]
-        diffs = np.diff(padded_free)
+        diffs = np.diff(free)
         #Find all start value indexes ex. [0,7]
         start_values = np.where(diffs == 1)[0]
         #Find all end value indexes ex. [5,9]
@@ -67,7 +65,7 @@ class ReactiveGapFollow(Node):
 
         # Return the start and end index of the max gap
         start_indx = int(start_values[max_length])
-        end_indx = int(end_values[max_length] -1)
+        end_indx = int(end_values[max_length])
 
         return start_indx, end_indx
 
@@ -78,20 +76,29 @@ class ReactiveGapFollow(Node):
         Disparity: Find the biggest disparity in ranges then return the index of the point after that disparity (i.e on the right wall)
         """
 
-        #Return our Candidate Ranges to find the best point in the gap
-        candidate_ranges = ranges[start_i:end_i + 1]
+        k = 30
 
-        #If no good ranges we do not continue
-        if len(candidate_ranges) <= 1:
-            return int(start_i)
+        candidate_ranges = ranges[start_i:end_i + 1].copy()
 
-        #Take the absolute value of the difference between each range to find the biggest disparity
-        disparities = np.abs(np.diff(candidate_ranges))
-        #Find the index of the biggest disparity and return the index of the point after that disparity (i.e on the right wall)
-        disparity_idx = np.argmax(disparities)
-        best_idx=(np.argmax(disparities) +1) + start_i 
-        
-        return best_idx
+        for i in range(len(candidate_ranges) - 1):
+
+            left = candidate_ranges[i]
+            right = candidate_ranges[i + 1]
+
+            if abs(left - right) > 0.8:
+
+                if left < right:
+                    # obstacle is on the left
+                    candidate_ranges[max(0, i-k):i+1] = left
+
+                else:
+                    # obstacle is on the right
+                    candidate_ranges[i+1:min(len(candidate_ranges), i+k+1)] = right
+
+        best_local = np.argmax(candidate_ranges)
+        best = start_i + best_local
+
+        return best
 
 
     def lidar_callback(self, data):
@@ -144,7 +151,7 @@ class ReactiveGapFollow(Node):
         # Convert the best point index to an actual steering angle
         angle = data.angle_min + best * data.angle_increment
 
-        self.publish_drive(self.speed, float(np.clip(angle, -0.5, 0.5)))
+        self.publish_drive(self.speed, float(np.clip(angle, -0.34, 0.34)))
 
     def check_scan_timeout(self):
         if (self.get_clock().now() - self.last_scan_time).nanoseconds > 500_000_000:
