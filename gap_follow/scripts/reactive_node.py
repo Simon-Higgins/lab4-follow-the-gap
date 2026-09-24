@@ -23,12 +23,11 @@ class ReactiveGapFollow(Node):
         # TODO: Publish to drive
         self.drive_pub = self.create_publisher(AckermannDriveStamped, drive_topic, 10)
 
-        self.max_range = float(self.declare_parameter('max_range', 3.0).value)       # clip far readings so the gap logic stays local
-        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.2).value)   # metres around the closest point to blank out
+        self.max_range = float(self.declare_parameter('max_range', 4.5).value)       # clip far readings so the gap logic stays local
+        self.bubble_radius = float(self.declare_parameter('bubble_radius', 0.23).value)   # metres around the closest point to blank out
         self.speed = float(self.declare_parameter('speed', 0.3).value) # m/s
         self.last_scan_time = self.get_clock().now()
         self.scan_watchdog = self.create_timer(0.1, self.check_scan_timeout)
-
 
     def preprocess_lidar(self, ranges):
         """ Preprocess the LiDAR scan array. Expert implementation includes:
@@ -46,6 +45,7 @@ class ReactiveGapFollow(Node):
         """
 
 
+
 #       1. Create a boolean array indicating free space (where ranges > 0)
         free = (free_space_ranges > 0.0).astype(int)
         
@@ -53,18 +53,18 @@ class ReactiveGapFollow(Node):
         padded_free = np.concatenate(([0], free, [0]))
 
         #Create difference array to find the start and end of gaps ex. [1,0,0,0,0,-1,0,1,0,-1]
-        diffs = np.diff(free)
-        print("diff",diffs)
-        print("length diffs", len(diffs))
-        
+        diffs = np.diff(padded_free)
         #Find all start value indexes ex. [0,7]
         start_values = np.where(diffs == 1)[0]
-        print("length start values", len(start_values))
-        print("start values", start_values)
+
         #Find all end value indexes ex. [5,9]
         end_values = np.where(diffs == -1)[0]
-        print("length end values", len(end_values))
-        print("end values", end_values)
+
+
+
+
+        print(f"Start Values: {start_values}, End Values: {end_values}")
+      
 
         # Handle case where no free space exists
         if len(start_values) == 0:
@@ -72,46 +72,28 @@ class ReactiveGapFollow(Node):
 
         #Find the index of the max length gap  end_values - start_values = [5,2]  max_length = 0
         max_length = np.argmax(end_values - start_values)
-        print("max length", max_length)
-
+        
         # Return the start and end index of the max gap
         start_indx = int(start_values[max_length])
-        print("start_indx:",start_indx)
-        end_indx = int(end_values[max_length] - 1)
-        print("end_indx:",end_indx)
+     
 
+        end_indx = int(end_values[max_length] - 1)
+    
+        
         return start_indx, end_indx
 
     
     def find_best_point(self, start_i, end_i, ranges):
         """Start_i & end_i are start and end indicies of max-gap range, respectively
         Return index of best point in ranges
-        Disparity: Find the biggest disparity in ranges then return the index of the point after that disparity (i.e on the right wall)
+	    Naive: Choose the furthest point within ranges and go there
         """
+        # furthest reading in the gap
 
-        k = 30
+        best_range = start_i + int(np.argmax(ranges[start_i:end_i + 1]))
+   
 
-        candidate_ranges = ranges[start_i:end_i + 1].copy()
-
-        for i in range(len(candidate_ranges) - 1):
-
-            left = candidate_ranges[i]
-            right = candidate_ranges[i + 1]
-
-            if abs(left - right) > 0.8:
-
-                if left < right:
-                    # obstacle is on the left
-                    candidate_ranges[max(0, i-k):i+1] = left
-
-                else:
-                    # obstacle is on the right
-                    candidate_ranges[i+1:min(len(candidate_ranges), i+k+1)] = right
-
-        best_local = np.argmax(candidate_ranges)
-        best = start_i + best_local
-
-        return best
+        return best_range
 
 
     def lidar_callback(self, data):
@@ -144,7 +126,7 @@ class ReactiveGapFollow(Node):
         closest_range_idx = valid[np.argmin(proc_ranges[valid])]
         #Take the bubble radius / the width of a lidear measurement at that distance = width of a given bubble
         radius_idx = int(self.bubble_radius / (proc_ranges[closest_range_idx] * data.angle_increment))
-        print("radius_idx:",radius_idx)
+        
         #Find the list of ranges withing that bubble and 0 them out
         proc_ranges[max(closest_range_idx - radius_idx, 0): closest_range_idx + radius_idx + 1] = 0.0
 
@@ -160,11 +142,18 @@ class ReactiveGapFollow(Node):
         candidates = np.flatnonzero(
             proc_ranges[start_i:end_i + 1] == proc_ranges[best]) + start_i
         best = candidates[np.argmin(np.abs(angles[candidates]))]
-
-        # Convert the best point index to an actual steering angle
+        
         angle = data.angle_min + best * data.angle_increment
+        
+        
+        if abs(angle) > np.pi/36:
+            self.speed = 0.5
+        elif abs(angle) < np.pi/36:
+            self.speed = 0.3
+        else:
+            self.speed = 0.3
 
-        self.publish_drive(self.speed, float(np.clip(angle, -0.34, 0.34)))
+        self.publish_drive(self.speed, float(np.clip(angle, -0.36,0.9 )))
 
     def check_scan_timeout(self):
         if (self.get_clock().now() - self.last_scan_time).nanoseconds > 500_000_000:
