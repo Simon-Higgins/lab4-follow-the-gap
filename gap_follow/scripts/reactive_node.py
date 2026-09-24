@@ -49,6 +49,9 @@ class ReactiveGapFollow(Node):
 #       1. Create a boolean array indicating free space (where ranges > 1)
         free = (free_space_ranges > 0.0).astype(int)
 
+        #Need to deal with the padding on free space ranges
+        padded_free = np.concatenate(([0], free, [0]))
+
         #Create difference array to find the start and end of gaps ex. [1,0,0,0,0,-1,0,1,0,-1]
         diffs = np.diff(free)
         #Find all start value indexes ex. [0,7]
@@ -58,14 +61,14 @@ class ReactiveGapFollow(Node):
 
         # Handle case where no free space exists
         if len(start_values) == 0:
-            return 0, 0
+            return 0, -1
 
         #Find the index of the max length gap  end_values - start_values = [5,2]  max_length = 0
         max_length = np.argmax(end_values - start_values)
 
         # Return the start and end index of the max gap
         start_indx = int(start_values[max_length])
-        end_indx = int(end_values[max_length]+1)
+        end_indx = int(end_values[max_length] - 1)
 
         return start_indx, end_indx
 
