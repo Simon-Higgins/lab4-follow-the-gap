@@ -28,6 +28,8 @@ class ReactiveGapFollow(Node):
         self.speed = float(self.declare_parameter('speed', 0.3).value) # m/s
         self.last_scan_time = self.get_clock().now()
         self.scan_watchdog = self.create_timer(0.1, self.check_scan_timeout)
+        self.forward_range = 0.0
+        self.counter = 0
 
     def preprocess_lidar(self, ranges):
         """ Preprocess the LiDAR scan array. Expert implementation includes:
@@ -60,6 +62,8 @@ class ReactiveGapFollow(Node):
         #Find all end value indexes ex. [5,9]
         end_values = np.where(diffs == -1)[0]
 
+        self.counter+=1
+        print("counter",self.counter)
 
 
 
@@ -72,14 +76,17 @@ class ReactiveGapFollow(Node):
 
         #Find the index of the max length gap  end_values - start_values = [5,2]  max_length = 0
         max_length = np.argmax(end_values - start_values)
-        
+        min_length = np.argmin(end_values - start_values)
         # Return the start and end index of the max gap
         start_indx = int(start_values[max_length])
      
 
         end_indx = int(end_values[max_length] - 1)
-    
-        
+
+        #if self.counter >34000:
+            #start_indx = int(start_values[min_length])
+            #end_indx = int(end_values[min_length] - 1)
+
         return start_indx, end_indx
 
     
